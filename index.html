@@ -1,0 +1,1287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Health Workforce Redistribution Studio</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            burgundy: {
+              50: '#fdf2f4',
+              100: '#fce7eb',
+              600: '#9b2443',
+              700: '#7c1d35',
+              800: '#64172b',
+              900: '#4c1121'
+            },
+            skybrand: {
+              50: '#f0f9ff',
+              100: '#e0f2fe',
+              200: '#bae6fd',
+              500: '#0ea5e9',
+              600: '#0284c7',
+              700: '#0369a1'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #f8fafc; color: #1e293b; }
+    .tab-btn.active { background: #7c1d35; color: #ffffff; border-color: #7c1d35; }
+    .chip-remove:hover { color: #7c1d35; }
+    .drop-active { border-color: #0284c7 !important; background-color: #f0f9ff !important; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm rounded-lg px-4 py-3 text-sm font-medium text-white shadow-lg transition-all"></div>
+
+  <!-- Top Header -->
+  <header class="bg-burgundy-700 text-white shadow-sm border-b-4 border-skybrand-500">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-skybrand-500 text-white font-bold text-sm">HR</span>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight">Health Workforce Redistribution Studio</h1>
+        </div>
+        <p class="text-xs sm:text-sm text-skybrand-100 mt-0.5">Upload hospital rosters, apply presets or natural-language rules, and export live allocation workbooks.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 rounded-full bg-burgundy-800 border border-skybrand-500/40 px-3 py-1 text-xs font-medium text-skybrand-100">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          100% Client-Side Privacy
+        </span>
+        <button id="btnExportXlsx" type="button" class="rounded-lg bg-skybrand-600 hover:bg-skybrand-500 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition">
+          Download Excel (.xlsx)
+        </button>
+        <button id="btnExportBrief" type="button" class="rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition">
+          Export Brief (.html)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 space-y-6">
+    <!-- Top Grid: Upload + Natural Language / LLM Control -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Upload Card -->
+      <section class="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-burgundy-700">1. Upload Hospital Rosters</h2>
+            <span id="datasetBadge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-skybrand-50 text-skybrand-700 border border-skybrand-200">Demo Dataset Active</span>
+          </div>
+          <div id="dropZone" class="border-2 border-dashed border-slate-300 rounded-xl p-5 text-center cursor-pointer hover:border-skybrand-500 hover:bg-skybrand-50/50 transition">
+            <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" multiple class="hidden" />
+            <p class="text-sm font-semibold text-slate-700">Drop Excel/CSV staff lists here or <span class="text-skybrand-600 underline">browse files</span></p>
+            <p class="text-xs text-slate-500 mt-1">Auto-detects Mulago NRH, Gulu RRH, and standard MoH HR rosters (.xlsx, .xls, .csv)</p>
+          </div>
+          <div id="loadedFilesList" class="mt-3 space-y-1.5 text-xs text-slate-600"></div>
+        </div>
+        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+          <button id="btnLoadDemo" type="button" class="text-xs font-semibold text-skybrand-700 hover:text-burgundy-700 underline">Reload Anonymized Demo Data</button>
+          <button id="btnClearData" type="button" class="text-xs font-medium text-slate-500 hover:text-burgundy-700">Clear Uploaded Files</button>
+        </div>
+      </section>
+
+      <!-- Natural Language / LLM Assistant Card -->
+      <section class="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-burgundy-700">2. Natural-Language &amp; LLM Instructions</h2>
+            <button id="btnToggleLlmConfig" type="button" class="text-xs font-semibold text-skybrand-700 hover:text-burgundy-700 flex items-center gap-1">
+              <span id="llmStatusDot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+              Configure Gemini API Key (Optional)
+            </button>
+          </div>
+          <p class="text-xs text-slate-500 mb-2.5">Describe your transfer rules in plain English. Works immediately with the built-in parser, or connect your own Gemini API key for full LLM rule interpretation and executive summaries.</p>
+          <textarea id="nlPrompt" rows="3" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-skybrand-500 focus:border-skybrand-500" placeholder="Example: Distribute only Nurses, Midwives, and Medical Officers who have spent over 5 years at station equally across the 18 hospitals, excluding Gulu, and flag staff aged 58+ and non-permanent contracts."></textarea>
+
+          <!-- Collapsible Optional Gemini API Key Box -->
+          <div id="llmConfigPanel" class="hidden mt-3 p-3 rounded-lg bg-skybrand-50 border border-skybrand-200">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label for="geminiApiKey" class="text-xs font-semibold text-slate-700">Gemini API Key (stored only in your browser session)</label>
+              <span class="text-[11px] text-slate-500">Privacy: Only your prompt &amp; aggregate counts are sent—never staff names or IDs.</span>
+            </div>
+            <div class="flex gap-2">
+              <input id="geminiApiKey" type="password" class="flex-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-skybrand-500" placeholder="AIza..." />
+              <button id="btnSaveApiKey" type="button" class="rounded-md bg-burgundy-700 hover:bg-burgundy-800 px-3 py-1.5 text-xs font-semibold text-white">Save Key</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-sample-prompt="Distribute Nurses, Midwives, and Medical Officers with over 5 years at station equally across the 18 hospitals and flag retirement and non-permanent staff." class="sample-prompt-btn text-xs px-2.5 py-1 rounded-full bg-slate-100 hover:bg-skybrand-100 text-slate-700 font-medium transition">Preset: Nurses/Midwives/MOs (&gt;5 yrs)</button>
+            <button type="button" data-sample-prompt="Distribute only Associate Consultants and Consultants with over 5 years at station, excluding staff aged 60+." class="sample-prompt-btn text-xs px-2.5 py-1 rounded-full bg-slate-100 hover:bg-skybrand-100 text-slate-700 font-medium transition">Preset: Consultants Only</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btnParseLocal" type="button" class="rounded-lg bg-slate-800 hover:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition">Apply Text Rules</button>
+            <button id="btnRunLlm" type="button" class="rounded-lg bg-burgundy-700 hover:bg-burgundy-800 px-3.5 py-2 text-xs font-semibold text-white transition">Run with Gemini LLM</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Preset Rules Panel -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-burgundy-700">3. Preset Redistribution Parameters</h2>
+        <button id="btnRunAllocation" type="button" class="rounded-lg bg-skybrand-600 hover:bg-skybrand-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition">Recalculate Allocation</button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Cadres -->
+        <div class="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+          <div class="text-xs font-bold text-slate-700 mb-2">Target Cadres</div>
+          <div id="cadreCheckboxes" class="grid grid-cols-1 gap-1.5 text-xs text-slate-700">
+            <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="Nurse" checked class="cadre-cb rounded text-burgundy-700" /> Nurses</label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="Midwife" checked class="cadre-cb rounded text-burgundy-700" /> Midwives</label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="Medical Officer" checked class="cadre-cb rounded text-burgundy-700" /> Medical Officers (MOs)</label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="MOSG" class="cadre-cb rounded text-burgundy-700" /> MOSGs (Special Grade)</label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="Associate Consultant" class="cadre-cb rounded text-burgundy-700" /> Associate Consultants</label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="Consultant" class="cadre-cb rounded text-burgundy-700" /> Consultants &amp; Senior</label>
+          </div>
+        </div>
+
+        <!-- Tenure & Policies -->
+        <div class="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+          <div>
+            <label for="minTenure" class="block text-xs font-bold text-slate-700 mb-1">Min. Years at Station (Strictly &gt;)</label>
+            <div class="flex items-center gap-2">
+              <input id="minTenure" type="number" min="0" max="40" step="1" value="5" class="w-20 rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-semibold text-slate-800 bg-white" />
+              <span class="text-xs text-slate-500">years</span>
+            </div>
+          </div>
+          <div>
+            <label for="retirementPolicy" class="block text-xs font-bold text-slate-700 mb-1">Retirement Policy (Age 60)</label>
+            <select id="retirementPolicy" class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs bg-white text-slate-800">
+              <option value="flag">Include all &amp; flag 58+ risk</option>
+              <option value="exclude_60">Exclude At/Past Retirement (60+)</option>
+              <option value="exclude_58">Exclude Near &amp; Past (58+)</option>
+            </select>
+          </div>
+          <div>
+            <label for="contractPolicy" class="block text-xs font-bold text-slate-700 mb-1">Contract Status Policy</label>
+            <select id="contractPolicy" class="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs bg-white text-slate-800">
+              <option value="flag">Include all &amp; flag non-permanent</option>
+              <option value="permanent_only">Permanent / Recorded Only</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Destination Hospitals (2 cols wide) -->
+        <div class="md:col-span-2 p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-bold text-slate-700">Destination Hospitals (<span id="hospitalCountLabel">18</span>)</span>
+              <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                <input id="avoidPrevStation" type="checkbox" checked class="rounded text-burgundy-700" />
+                Avoid Source / Previous Station
+              </label>
+            </div>
+            <div id="hospitalChips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pb-1"></div>
+          </div>
+          <div class="mt-2.5 flex gap-2">
+            <input id="newHospitalInput" type="text" placeholder="Add hospital name..." class="flex-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-skybrand-500" />
+            <button id="btnAddHospital" type="button" class="rounded-md bg-white border border-slate-300 hover:border-skybrand-500 px-3 py-1 text-xs font-semibold text-slate-700">Add</button>
+            <button id="btnResetHospitals" type="button" class="rounded-md bg-white border border-slate-300 hover:border-burgundy-600 px-2.5 py-1 text-xs font-medium text-slate-600">Reset 18</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Optional LLM Executive Insight Banner -->
+    <section id="llmInsightCard" class="hidden rounded-xl bg-skybrand-50 border-l-4 border-burgundy-700 p-4 shadow-sm">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-burgundy-700">Gemini LLM Executive Summary</h3>
+        <button id="btnCloseInsight" type="button" class="text-xs text-slate-500 hover:text-burgundy-700">Dismiss</button>
+      </div>
+      <div id="llmInsightBody" class="text-sm text-slate-700 leading-relaxed whitespace-pre-line"></div>
+    </section>
+
+    <!-- KPI Row -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm border-t-4 border-t-burgundy-700">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Eligible Redistributed</div>
+        <div id="kpiEligible" class="text-2xl sm:text-3xl font-extrabold text-burgundy-700 mt-1">0</div>
+        <div id="kpiEligibleSub" class="text-xs text-slate-500 mt-0.5">0 per hospital</div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm border-t-4 border-t-skybrand-600">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Excluded / Audit Pool</div>
+        <div id="kpiExcluded" class="text-2xl sm:text-3xl font-extrabold text-skybrand-700 mt-1">0</div>
+        <div id="kpiExcludedSub" class="text-xs text-slate-500 mt-0.5">0 missing tenure</div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm border-t-4 border-t-amber-500">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Near / Past Retirement</div>
+        <div id="kpiRetirement" class="text-2xl sm:text-3xl font-extrabold text-amber-600 mt-1">0</div>
+        <div id="kpiRetirementSub" class="text-xs text-slate-500 mt-0.5">Age 58+ in eligible pool</div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm border-t-4 border-t-slate-600">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Non-Permanent Staff</div>
+        <div id="kpiNonPerm" class="text-2xl sm:text-3xl font-extrabold text-slate-800 mt-1">0</div>
+        <div id="kpiNonPermSub" class="text-xs text-slate-500 mt-0.5">Probation / Other terms</div>
+      </div>
+    </section>
+
+    <!-- View Tabs -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 pt-4 pb-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap gap-2">
+          <button id="tabSummary" type="button" class="tab-btn active rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition">Allocation Summary &amp; Charts</button>
+          <button id="tabRoster" type="button" class="tab-btn rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">Interactive Roster (<span id="tabRosterCount">0</span>)</button>
+          <button id="tabAudit" type="button" class="tab-btn rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">Audit &amp; Exclusions (<span id="tabAuditCount">0</span>)</button>
+        </div>
+        <div id="rosterSearchWrap" class="hidden flex items-center gap-2">
+          <input id="rosterSearch" type="text" placeholder="Search staff, cadre, or hospital..." class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs w-56 focus:outline-none focus:ring-2 focus:ring-skybrand-500" />
+        </div>
+      </div>
+
+      <!-- TAB 1: Summary & Charts -->
+      <div id="panelSummary" class="p-5 space-y-6">
+        <!-- Charts Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 bg-slate-50 rounded-xl border border-slate-200 p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-burgundy-700 mb-3">Incoming Staff per Hospital by Cadre</h3>
+            <div class="relative h-72">
+              <canvas id="chartHospitals"></canvas>
+            </div>
+          </div>
+          <div class="lg:col-span-5 bg-slate-50 rounded-xl border border-slate-200 p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-burgundy-700 mb-3">Retirement (58+) &amp; Non-Permanent Risk by Cadre</h3>
+            <div class="relative h-72">
+              <canvas id="chartRisks"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hospital Allocation Table -->
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-burgundy-700 mb-2">Hospital Allocation Breakdown (Auto-Linked to Roster)</h3>
+          <div class="overflow-x-auto rounded-lg border border-slate-200">
+            <table class="min-w-full text-xs text-left">
+              <thead class="bg-burgundy-700 text-white">
+                <tr>
+                  <th class="px-3 py-2.5 font-semibold">Destination Hospital</th>
+                  <th class="px-3 py-2.5 font-semibold text-right">Nurses</th>
+                  <th class="px-3 py-2.5 font-semibold text-right">Midwives</th>
+                  <th class="px-3 py-2.5 font-semibold text-right">MOs</th>
+                  <th class="px-3 py-2.5 font-semibold text-right">Other Cadres</th>
+                  <th class="px-3 py-2.5 font-semibold text-right">Total Allocated</th>
+                  <th class="px-3 py-2.5 font-semibold text-right">Near Ret. (58–59)</th>
+                  <th class="px-3 py-2.5 font-semibold text-right">At/Past (60+)</th>
+                  <th class="px-3 py-2.5 font-semibold text-right">Non-Permanent</th>
+                </tr>
+              </thead>
+              <tbody id="summaryTableBody" class="divide-y divide-slate-200 bg-white"></tbody>
+              <tfoot id="summaryTableFoot" class="bg-skybrand-50 font-bold text-burgundy-700 border-t-2 border-burgundy-700"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Interactive Roster -->
+      <div id="panelRoster" class="hidden p-5">
+        <p class="text-xs text-slate-500 mb-3">Change any staff member's <strong>Assigned Hospital</strong> dropdown below — the Allocation Summary table, KPI cards, and charts recalculate immediately.</p>
+        <div class="overflow-x-auto rounded-lg border border-slate-200 max-h-[520px] overflow-y-auto">
+          <table class="min-w-full text-xs text-left">
+            <thead class="bg-burgundy-700 text-white sticky top-0 z-10">
+              <tr>
+                <th class="px-3 py-2.5 font-semibold">Staff ID</th>
+                <th class="px-3 py-2.5 font-semibold">Source</th>
+                <th class="px-3 py-2.5 font-semibold">Staff Name</th>
+                <th class="px-3 py-2.5 font-semibold">Cadre</th>
+                <th class="px-3 py-2.5 font-semibold">Job Title</th>
+                <th class="px-3 py-2.5 font-semibold text-right">Station Yrs</th>
+                <th class="px-3 py-2.5 font-semibold text-right">Age</th>
+                <th class="px-3 py-2.5 font-semibold">Retirement</th>
+                <th class="px-3 py-2.5 font-semibold">Contract</th>
+                <th class="px-3 py-2.5 font-semibold bg-skybrand-700">Assigned Hospital</th>
+              </tr>
+            </thead>
+            <tbody id="rosterTableBody" class="divide-y divide-slate-200 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: Audit & Exclusions -->
+      <div id="panelAudit" class="hidden p-5">
+        <p class="text-xs text-slate-500 mb-3">Staff in the selected target cadres who were excluded due to tenure threshold, missing station tenure, or active retirement/contract filters.</p>
+        <div class="overflow-x-auto rounded-lg border border-slate-200 max-h-[520px] overflow-y-auto">
+          <table class="min-w-full text-xs text-left">
+            <thead class="bg-slate-800 text-white sticky top-0 z-10">
+              <tr>
+                <th class="px-3 py-2.5 font-semibold">Staff ID</th>
+                <th class="px-3 py-2.5 font-semibold">Source</th>
+                <th class="px-3 py-2.5 font-semibold">Staff Name</th>
+                <th class="px-3 py-2.5 font-semibold">Cadre</th>
+                <th class="px-3 py-2.5 font-semibold">Job Title</th>
+                <th class="px-3 py-2.5 font-semibold text-right">Station Yrs</th>
+                <th class="px-3 py-2.5 font-semibold text-right">Age</th>
+                <th class="px-3 py-2.5 font-semibold">Exclusion Reason</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody" class="divide-y divide-slate-200 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bg-white border-t border-slate-200 py-3 px-4 text-center text-xs text-slate-500">
+    Health Workforce Redistribution Studio · All spreadsheet parsing and allocation run locally in your browser.
+  </footer>
+
+  <script>
+    // ── Default 18 Uganda Referral Hospitals (excluding Gulu as a source hospital) ──
+    const DEFAULT_HOSPITALS = [
+      "Kiruddu", "Kawempe", "Naguru", "Lira", "Arua", "Yumbe",
+      "Soroti", "Moroto", "Mbale", "Jinja", "Kayunga", "Entebbe",
+      "Masaka", "Mbarara", "Kabale", "Fort Portal", "Hoima", "Mubende"
+    ];
+
+    const state = {
+      rawStaff: [],
+      loadedFiles: [],
+      hospitals: [...DEFAULT_HOSPITALS],
+      eligible: [],
+      excluded: [],
+      activeTab: "summary",
+      searchQuery: "",
+      isDemo: true,
+      apiKey: ""
+    };
+
+    let chartHospitalsInstance = null;
+    let chartRisksInstance = null;
+
+    // ── Toast Helper ──
+    function showToast(msg, type = "info") {
+      const el = document.getElementById("toast");
+      const bg = type === "error" ? "bg-red-700" : type === "success" ? "bg-emerald-700" : "bg-burgundy-700";
+      el.className = `fixed bottom-5 right-5 z-50 max-w-sm rounded-lg px-4 py-3 text-sm font-medium text-white shadow-lg transition-all ${bg}`;
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add("hidden"), 3800);
+    }
+
+    // ── Normalization & Parsing Helpers ──
+    function normalizeTitle(raw) {
+      if (!raw) return "";
+      let t = String(raw).replace(/\s+/g, " ").trim().toUpperCase();
+      t = t.replace(/ASSITANT /g, "ASSISTANT ").replace(/ASSIATANT /g, "ASSISTANT ");
+      t = t.replace(/NUERSING/g, "NURSING").replace(/MEDICALLOFFICER/g, "MEDICAL OFFICER");
+      t = t.replace(/CAONSULTANT/g, "CONSULTANT");
+      return t;
+    }
+
+    function classifyCadre(title) {
+      const t = normalizeTitle(title);
+      if (!t) return "Other";
+      if (t.includes("ASSOCIATE CONSULTANT")) return "Associate Consultant";
+      if (t.includes("CONSULTANT")) return "Consultant";
+      if (t.includes("SPECIAL GRADE") || t.includes("MOSG")) return "MOSG";
+      if (t.includes("MEDICAL OFFICER")) return "Medical Officer";
+      if (t.includes("MIDWI")) return "Midwife";
+      if (t.includes("NURS")) return "Nurse";
+      return "Other";
+    }
+
+    function parseTenure(val) {
+      if (val === null || val === undefined || val === "") return null;
+      if (typeof val === "number" && !isNaN(val)) return Math.round(val * 10) / 10;
+      const s = String(val).trim().toUpperCase();
+      // Format: "12 & 4" (years & months)
+      const ym = s.match(/^(\d+)\s*&\s*(\d+)$/);
+      if (ym) return Math.round((parseInt(ym[1], 10) + parseInt(ym[2], 10) / 12) * 10) / 10;
+      const yr = s.match(/(\d+(?:\.\d+)?)\s*(?:Y|YR|YRS|YEAR|YEARS|YER)/);
+      if (yr) return Math.round(parseFloat(yr[1]) * 10) / 10;
+      const mo = s.match(/(\d+(?:\.\d+)?)\s*(?:M|MO|MON|MONTH|MONTHS)/);
+      if (mo) return Math.round((parseFloat(mo[1]) / 12) * 10) / 10;
+      const num = parseFloat(s);
+      return isNaN(num) ? null : Math.round(num * 10) / 10;
+    }
+
+    function parseAge(dobVal) {
+      if (dobVal === null || dobVal === undefined || dobVal === "") return null;
+      let dt = null;
+      if (typeof dobVal === "number" && dobVal > 1000 && dobVal < 60000) {
+        // Excel serial date
+        dt = new Date(Math.round((dobVal - 25569) * 86400 * 1000));
+      } else {
+        const s = String(dobVal).trim();
+        const dmy = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})$/);
+        if (dmy) {
+          let y = parseInt(dmy[3], 10);
+          if (y < 100) y += y > 30 ? 1900 : 2000;
+          dt = new Date(y, parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10));
+        } else {
+          const parsed = new Date(s);
+          if (!isNaN(parsed.getTime())) dt = parsed;
+        }
+      }
+      if (!dt || isNaN(dt.getTime())) return null;
+      const ref = new Date();
+      const age = Math.round(((ref - dt) / (365.25 * 86400 * 1000)) * 10) / 10;
+      return (age >= 18 && age <= 75) ? age : null;
+    }
+
+    function getRetirementStatus(age) {
+      if (age === null || age === undefined) return "Unknown DOB";
+      if (age >= 60) return "At/Past Retirement (60+)";
+      if (age >= 58) return "Near Retirement (58-59)";
+      return "Active (<58)";
+    }
+
+    function normalizeContract(val, sourceHospital) {
+      if (val === null || val === undefined || String(val).trim() === "") {
+        return sourceHospital.toUpperCase().includes("MULAGO") ? "Not Recorded" : "Not Recorded";
+      }
+      const s = String(val).trim();
+      const l = s.toLowerCase();
+      if (l === "permanent" || l.includes("perm")) return "Permanent";
+      if (l.includes("probation")) return "Non-Permanent (Probation)";
+      return `Non-Permanent (${s})`;
+    }
+
+    function titleCase(str) {
+      return String(str || "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+    }
+
+    // ── Anonymized Realistic Demo Dataset (Privacy-Safe for GitHub Sharing) ──
+    function generateDemoData() {
+      const demo = [];
+      const cadresSpec = [
+        { source: "Mulago NRH", cadre: "Nurse", title: "Assistant Nursing Officer", count: 54 },
+        { source: "Mulago NRH", cadre: "Nurse", title: "Nursing Officer", count: 18 },
+        { source: "Mulago NRH", cadre: "Medical Officer", title: "Medical Officer", count: 12 },
+        { source: "Mulago NRH", cadre: "MOSG", title: "Medical Officer Special Grade", count: 6 },
+        { source: "Mulago NRH", cadre: "Consultant", title: "Consultant (Surgery)", count: 5 },
+        { source: "Gulu RRH", cadre: "Nurse", title: "Enrolled Nurse", count: 24 },
+        { source: "Gulu RRH", cadre: "Midwife", title: "Enrolled Midwife", count: 10 },
+        { source: "Gulu RRH", cadre: "Medical Officer", title: "Medical Officer", count: 5 },
+        { source: "Gulu RRH", cadre: "Associate Consultant", title: "Associate Consultant (Paediatrics)", count: 2 }
+      ];
+      let idSeq = 101;
+      for (const spec of cadresSpec) {
+        for (let i = 0; i < spec.count; i++) {
+          const isGulu = spec.source === "Gulu RRH";
+          const prefix = isGulu ? "GRRH" : "MNRH";
+          const seed = (idSeq * 37) % 100;
+          const missingTenure = !isGulu && seed % 29 === 0;
+          const tenure = missingTenure ? null : Math.round((2 + (seed % 22) + (i % 5) * 0.4) * 10) / 10;
+          const age = Math.round((28 + (seed % 34) + (tenure ? Math.min(tenure * 0.3, 6) : 0)) * 10) / 10;
+          const cappedAge = Math.min(age, 62.5);
+          let contract = "Not Recorded";
+          if (isGulu) {
+            contract = seed % 5 === 0 ? "Non-Permanent (Other)" : seed % 7 === 0 ? "Non-Permanent (Probation)" : "Permanent";
+          }
+          demo.push({
+            id: `${prefix}-DEMO-${idSeq}`,
+            sourceHospital: spec.source,
+            name: `Staff Member ${idSeq}`,
+            cadre: spec.cadre,
+            jobTitle: spec.title,
+            yearsAtStation: tenure,
+            age: cappedAge,
+            retirementStatus: getRetirementStatus(cappedAge),
+            contractStatus: contract,
+            previousStation: isGulu ? "GULU RRH" : (seed % 6 === 0 ? "MBALE" : "MULAGO NRH"),
+            assignedHospital: ""
+          });
+          idSeq++;
+        }
+      }
+      return demo;
+    }
+
+    // ── Excel/CSV Upload Parser ──
+    function findColIndex(headers, patterns) {
+      for (const p of patterns) {
+        const idx = headers.findIndex(h => h.includes(p));
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    }
+
+    function parseWorkbookFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, { type: "array" });
+            const sheetName = wb.SheetNames[0];
+            const ws = wb.Sheets[sheetName];
+            const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+
+            // Detect header row in first 12 rows
+            let hdrIdx = 0;
+            for (let i = 0; i < Math.min(rows.length, 12); i++) {
+              const joined = rows[i].map(c => String(c).toUpperCase()).join(" | ");
+              if ((joined.includes("NAME") || joined.includes("INCUMBENT")) && (joined.includes("POST") || joined.includes("POSITION") || joined.includes("TITLE"))) {
+                hdrIdx = i;
+                break;
+              }
+            }
+
+            const headers = rows[hdrIdx].map(c => String(c).replace(/\s+/g, " ").trim().toUpperCase());
+            const fnUpper = file.name.toUpperCase();
+            const sourceHospital = fnUpper.includes("GULU") || fnUpper.includes("GRRH")
+              ? "Gulu RRH"
+              : fnUpper.includes("MULAGO") || fnUpper.includes("MNRH")
+                ? "Mulago NRH"
+                : file.name.replace(/\.[^/.]+$/, "");
+            const idPrefix = sourceHospital.includes("Gulu") ? "GRRH" : sourceHospital.includes("Mulago") ? "MNRH" : "STF";
+
+            const iName = findColIndex(headers, ["NAME OF INCUMBENT", "EMPLOYEE NAME", "STAFF NAME", "FULL NAME", "NAME"]);
+            const iPost = findColIndex(headers, ["POST", "POSITION", "JOB TITLE", "CADRE", "TITLE"]);
+            const iTenure = findColIndex(headers, ["LENGTH OF STAY", "YEARS AT", "STATION TENURE", "TENURE"]);
+            const iDob = findColIndex(headers, ["DATE OF BIRTH", "DOB", "BIRTH"]);
+            const iContract = findColIndex(headers, ["EMPLOYMENT TYPE", "CONTRACT", "TERMS", "STATUS"]);
+            const iPrev = findColIndex(headers, ["PREVIOUS SATION", "PREVIOUS STATION", "PRIOR STATION"]);
+            const iEmpNo = findColIndex(headers, ["EMPLOYEE NO", "STAFF ID", "IPPS", "FILE NO"]);
+
+            const parsed = [];
+            for (let r = hdrIdx + 1; r < rows.length; r++) {
+              const row = rows[r];
+              const nameRaw = iName !== -1 ? String(row[iName] || "").trim() : "";
+              if (!nameRaw) continue;
+              const postRaw = iPost !== -1 ? String(row[iPost] || "").trim() : "";
+              const cadre = classifyCadre(postRaw);
+              const tenure = iTenure !== -1 ? parseTenure(row[iTenure]) : null;
+              const age = iDob !== -1 ? parseAge(row[iDob]) : null;
+              const contract = iContract !== -1 ? normalizeContract(row[iContract], sourceHospital) : "Not Recorded";
+              const prevStation = iPrev !== -1 ? String(row[iPrev] || "").trim().toUpperCase() : sourceHospital.toUpperCase();
+              const empIdRaw = iEmpNo !== -1 && String(row[iEmpNo] || "").trim() !== ""
+                ? String(row[iEmpNo]).trim()
+                : (row[0] !== "" && !isNaN(Number(row[0])) ? String(row[0]).trim() : `R${r + 1}`);
+
+              parsed.push({
+                id: `${idPrefix}-${empIdRaw}`,
+                sourceHospital,
+                name: titleCase(nameRaw),
+                cadre,
+                jobTitle: titleCase(normalizeTitle(postRaw)),
+                yearsAtStation: tenure,
+                age,
+                retirementStatus: getRetirementStatus(age),
+                contractStatus: contract,
+                previousStation: prevStation,
+                assignedHospital: ""
+              });
+            }
+            resolve({ fileName: file.name, sourceHospital, count: parsed.length, records: parsed });
+          } catch (err) {
+            reject(err);
+          }
+        };
+        reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    // ── Stratified Equal Redistribution Engine ──
+    function runRedistribution() {
+      const selectedCadres = Array.from(document.querySelectorAll(".cadre-cb:checked")).map(cb => cb.value);
+      const minTenure = parseFloat(document.getElementById("minTenure").value) || 0;
+      const retPolicy = document.getElementById("retirementPolicy").value;
+      const contractPolicy = document.getElementById("contractPolicy").value;
+      const avoidPrev = document.getElementById("avoidPrevStation").checked;
+      const destHospitals = state.hospitals.length > 0 ? state.hospitals : [...DEFAULT_HOSPITALS];
+
+      const eligible = [];
+      const excluded = [];
+
+      for (const s of state.rawStaff) {
+        if (!selectedCadres.includes(s.cadre)) continue;
+
+        if (s.yearsAtStation === null || s.yearsAtStation === undefined) {
+          excluded.push({ ...s, exclusionReason: "Missing Station Tenure" });
+          continue;
+        }
+        if (s.yearsAtStation <= minTenure) {
+          excluded.push({ ...s, exclusionReason: `Station Tenure ≤ ${minTenure} Yrs` });
+          continue;
+        }
+        if (retPolicy === "exclude_60" && s.retirementStatus === "At/Past Retirement (60+)") {
+          excluded.push({ ...s, exclusionReason: "At/Past Retirement (60+)" });
+          continue;
+        }
+        if (retPolicy === "exclude_58" && (s.retirementStatus === "Near Retirement (58-59)" || s.retirementStatus === "At/Past Retirement (60+)")) {
+          excluded.push({ ...s, exclusionReason: "Near/Past Retirement (58+)" });
+          continue;
+        }
+        if (contractPolicy === "permanent_only" && s.contractStatus.startsWith("Non-Permanent")) {
+          excluded.push({ ...s, exclusionReason: s.contractStatus });
+          continue;
+        }
+        eligible.push({ ...s });
+      }
+
+      // Deterministic sort: Cadre -> Job Title -> Source -> Tenure (desc) -> Name
+      eligible.sort((a, b) =>
+        a.cadre.localeCompare(b.cadre) ||
+        a.jobTitle.localeCompare(b.jobTitle) ||
+        a.sourceHospital.localeCompare(b.sourceHospital) ||
+        (b.yearsAtStation - a.yearsAtStation) ||
+        a.name.localeCompare(b.name)
+      );
+
+      // Stratified greedy round-robin balancing cadre count, total count, and avoiding source/previous station
+      const hospTotal = Object.fromEntries(destHospitals.map(h => [h, 0]));
+      const hospCadre = Object.fromEntries(destHospitals.map(h => [h, {}]));
+
+      for (const rec of eligible) {
+        const prevUpper = (rec.previousStation || "").toUpperCase();
+        const srcUpper = (rec.sourceHospital || "").toUpperCase();
+        let bestH = destHospitals[0];
+        let bestScore = null;
+
+        for (let i = 0; i < destHospitals.length; i++) {
+          const h = destHospitals[i];
+          const hUp = h.toUpperCase();
+          const cCount = hospCadre[h][rec.cadre] || 0;
+          const tCount = hospTotal[h];
+          const conflict = avoidPrev && (prevUpper.includes(hUp) || srcUpper.includes(hUp)) ? 1 : 0;
+          const score = [cCount, tCount, conflict, i];
+          if (!bestScore || compareTuples(score, bestScore) < 0) {
+            bestScore = score;
+            bestH = h;
+          }
+        }
+        rec.assignedHospital = bestH;
+        hospTotal[bestH]++;
+        hospCadre[bestH][rec.cadre] = (hospCadre[bestH][rec.cadre] || 0) + 1;
+      }
+
+      state.eligible = eligible;
+      state.excluded = excluded;
+      renderAllViews();
+    }
+
+    function compareTuples(a, b) {
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return a[i] - b[i];
+      }
+      return 0;
+    }
+
+    // ── Natural Language Rule Parser (Offline / Instant) ──
+    function applyNaturalLanguageLocal(text) {
+      const t = (text || "").toLowerCase();
+      if (!t.trim()) {
+        showToast("Enter an instruction first, or click a sample preset.", "error");
+        return;
+      }
+      // Cadre detection
+      const cbs = document.querySelectorAll(".cadre-cb");
+      const mentionsSpecific = /nurse|midwi|medical officer|\bmo\b|\bmos\b|mosg|consultant/.test(t);
+      if (mentionsSpecific) {
+        cbs.forEach(cb => {
+          const v = cb.value;
+          if (v === "Nurse") cb.checked = /nurse/.test(t);
+          else if (v === "Midwife") cb.checked = /midwi/.test(t) || (/nurse/.test(t) && !/only nurse/.test(t) && !/exclude midwi/.test(t));
+          else if (v === "Medical Officer") cb.checked = /medical officer|\bmos?\b/.test(t);
+          else if (v === "MOSG") cb.checked = /mosg|special grade/.test(t);
+          else if (v === "Associate Consultant") cb.checked = /associate consultant|consultant/.test(t);
+          else if (v === "Consultant") cb.checked = /consultant/.test(t);
+        });
+      }
+
+      // Tenure threshold
+      const tenureMatch = t.match(/(?:over|above|more than|>|at least)\s*(\d+)\s*(?:yr|year)/);
+      if (tenureMatch) {
+        document.getElementById("minTenure").value = parseInt(tenureMatch[1], 10);
+      }
+
+      // Retirement policy
+      if (/exclude.*(?:58|near retirement)/.test(t)) {
+        document.getElementById("retirementPolicy").value = "exclude_58";
+      } else if (/exclude.*60/.test(t)) {
+        document.getElementById("retirementPolicy").value = "exclude_60";
+      } else if (/flag|include all/.test(t)) {
+        document.getElementById("retirementPolicy").value = "flag";
+      }
+
+      // Contract policy
+      if (/permanent only|exclude non-?permanent|exclude probation/.test(t)) {
+        document.getElementById("contractPolicy").value = "permanent_only";
+      } else if (/flag.*non-?permanent|include.*non-?permanent/.test(t)) {
+        document.getElementById("contractPolicy").value = "flag";
+      }
+
+      // Exclude Gulu if mentioned
+      if (/exclud\w*\s+gulu/.test(t)) {
+        state.hospitals = state.hospitals.filter(h => h.toLowerCase() !== "gulu");
+        renderHospitalChips();
+      }
+
+      runRedistribution();
+      showToast("Applied rules from your text instructions.", "success");
+    }
+
+    // ── Optional Gemini LLM Mode (BYO API Key) ──
+    async function runWithGeminiLlm() {
+      const promptText = document.getElementById("nlPrompt").value.trim();
+      if (!promptText) {
+        showToast("Enter natural-language instructions before running Gemini LLM.", "error");
+        return;
+      }
+      const key = state.apiKey.trim();
+      if (!key) {
+        document.getElementById("llmConfigPanel").classList.remove("hidden");
+        showToast("Add your Gemini API key above, or use 'Apply Text Rules' offline.", "info");
+        return;
+      }
+
+      const btn = document.getElementById("btnRunLlm");
+      btn.disabled = true;
+      btn.textContent = "Running Gemini...";
+
+      try {
+        // Send ONLY aggregate counts + user prompt (zero personal names or staff IDs!)
+        const aggregateCounts = {};
+        for (const s of state.rawStaff) {
+          aggregateCounts[s.cadre] = (aggregateCounts[s.cadre] || 0) + 1;
+        }
+        const sysPrompt = `You are a health workforce redistribution assistant for Uganda's Ministry of Health.
+Return ONLY valid JSON with this exact schema:
+{
+  "cadres": ["Nurse" | "Midwife" | "Medical Officer" | "MOSG" | "Associate Consultant" | "Consultant"],
+  "minTenure": number,
+  "retirementPolicy": "flag" | "exclude_60" | "exclude_58",
+  "contractPolicy": "flag" | "permanent_only",
+  "hospitals": string[] (optional, omit to keep current 18 hospitals),
+  "executiveSummary": "2-3 concise sentences explaining the allocation strategy and key HR risks."
+}
+Available aggregate cadre counts in uploaded dataset: ${JSON.stringify(aggregateCounts)}.
+Current destination hospitals: ${JSON.stringify(state.hospitals)}.`;
+
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `${sysPrompt}\n\nUser instruction: ${promptText}` }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        });
+
+        if (!resp.ok) {
+          const errTxt = await resp.text();
+          throw new Error(`API ${resp.status}: ${errTxt.slice(0, 120)}`);
+        }
+        const data = await resp.json();
+        const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        const parsed = JSON.parse(rawJson);
+
+        if (Array.isArray(parsed.cadres) && parsed.cadres.length > 0) {
+          document.querySelectorAll(".cadre-cb").forEach(cb => {
+            cb.checked = parsed.cadres.includes(cb.value);
+          });
+        }
+        if (typeof parsed.minTenure === "number") {
+          document.getElementById("minTenure").value = parsed.minTenure;
+        }
+        if (["flag", "exclude_60", "exclude_58"].includes(parsed.retirementPolicy)) {
+          document.getElementById("retirementPolicy").value = parsed.retirementPolicy;
+        }
+        if (["flag", "permanent_only"].includes(parsed.contractPolicy)) {
+          document.getElementById("contractPolicy").value = parsed.contractPolicy;
+        }
+        if (Array.isArray(parsed.hospitals) && parsed.hospitals.length > 0) {
+          state.hospitals = parsed.hospitals;
+          renderHospitalChips();
+        }
+
+        runRedistribution();
+        if (parsed.executiveSummary) {
+          document.getElementById("llmInsightBody").textContent = parsed.executiveSummary;
+          document.getElementById("llmInsightCard").classList.remove("hidden");
+        }
+        showToast("Gemini LLM applied rules and updated the redistribution.", "success");
+      } catch (err) {
+        showToast(`Gemini LLM error: ${err.message}. Falling back to local parser.`, "error");
+        applyNaturalLanguageLocal(promptText);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run with Gemini LLM";
+      }
+    }
+
+    // ── Rendering UI ──
+    function renderHospitalChips() {
+      const wrap = document.getElementById("hospitalChips");
+      document.getElementById("hospitalCountLabel").textContent = state.hospitals.length;
+      wrap.innerHTML = state.hospitals.map((h, i) => `
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-white border border-skybrand-200 text-slate-700 shadow-2xs">
+          ${escapeHtml(h)}
+          <button type="button" data-remove-hosp="${i}" class="chip-remove text-slate-400 font-bold leading-none ml-0.5">&times;</button>
+        </span>
+      `).join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    function renderLoadedFiles() {
+      const el = document.getElementById("loadedFilesList");
+      const badge = document.getElementById("datasetBadge");
+      if (state.isDemo) {
+        badge.textContent = `Demo Dataset (${state.rawStaff.length} staff)`;
+        el.innerHTML = `<div class="text-slate-500 italic">Using anonymized demo dataset. Upload your Mulago/Gulu Excel files above to analyze real data.</div>`;
+      } else {
+        badge.textContent = `${state.loadedFiles.length} File(s) · ${state.rawStaff.length} Staff`;
+        el.innerHTML = state.loadedFiles.map(f => `
+          <div class="flex items-center justify-between bg-skybrand-50 border border-skybrand-200 rounded-md px-2.5 py-1">
+            <span class="font-medium text-slate-700 truncate">${escapeHtml(f.fileName)}</span>
+            <span class="text-skybrand-700 font-semibold ml-2 shrink-0">${f.count} staff</span>
+          </div>
+        `).join("");
+      }
+    }
+
+    function renderAllViews() {
+      const el = state.eligible;
+      const ex = state.excluded;
+      const hosps = state.hospitals;
+
+      // KPIs
+      const nearRet = el.filter(r => r.retirementStatus === "Near Retirement (58-59)").length;
+      const pastRet = el.filter(r => r.retirementStatus === "At/Past Retirement (60+)").length;
+      const nonPerm = el.filter(r => r.contractStatus.startsWith("Non-Permanent")).length;
+      const missingTen = ex.filter(r => r.exclusionReason === "Missing Station Tenure").length;
+
+      document.getElementById("kpiEligible").textContent = el.length.toLocaleString();
+      const perHospMin = hosps.length ? Math.floor(el.length / hosps.length) : 0;
+      const perHospMax = hosps.length ? Math.ceil(el.length / hosps.length) : 0;
+      document.getElementById("kpiEligibleSub").textContent = hosps.length
+        ? `${perHospMin === perHospMax ? perHospMin : `${perHospMin}–${perHospMax}`} per hospital (${hosps.length} hospitals)`
+        : "No destination hospitals";
+
+      document.getElementById("kpiExcluded").textContent = ex.length.toLocaleString();
+      document.getElementById("kpiExcludedSub").textContent = `${missingTen} missing station tenure`;
+      document.getElementById("kpiRetirement").textContent = (nearRet + pastRet).toLocaleString();
+      document.getElementById("kpiRetirementSub").textContent = `${nearRet} near (58–59) · ${pastRet} at/past (60+)`;
+      document.getElementById("kpiNonPerm").textContent = nonPerm.toLocaleString();
+      document.getElementById("kpiNonPermSub").textContent = `Probation / Other terms`;
+
+      document.getElementById("tabRosterCount").textContent = el.length;
+      document.getElementById("tabAuditCount").textContent = ex.length;
+
+      renderSummaryTableAndCharts();
+      renderRosterTable();
+      renderAuditTable();
+    }
+
+    function renderSummaryTableAndCharts() {
+      const hosps = state.hospitals;
+      const stats = hosps.map(h => {
+        const rows = state.eligible.filter(r => r.assignedHospital === h);
+        const nurses = rows.filter(r => r.cadre === "Nurse").length;
+        const midwives = rows.filter(r => r.cadre === "Midwife").length;
+        const mos = rows.filter(r => r.cadre === "Medical Officer").length;
+        const other = rows.length - nurses - midwives - mos;
+        const nearRet = rows.filter(r => r.retirementStatus === "Near Retirement (58-59)").length;
+        const pastRet = rows.filter(r => r.retirementStatus === "At/Past Retirement (60+)").length;
+        const nonPerm = rows.filter(r => r.contractStatus.startsWith("Non-Permanent")).length;
+        return { h, nurses, midwives, mos, other, total: rows.length, nearRet, pastRet, nonPerm };
+      });
+
+      const tbody = document.getElementById("summaryTableBody");
+      tbody.innerHTML = stats.map(s => `
+        <tr class="hover:bg-skybrand-50/50">
+          <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtml(s.h)}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${s.nurses}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${s.midwives}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${s.mos}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${s.other}</td>
+          <td class="px-3 py-2 text-right font-bold text-burgundy-700 tabular-nums">${s.total}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${s.nearRet}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${s.pastRet}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${s.nonPerm}</td>
+        </tr>
+      `).join("");
+
+      const tot = stats.reduce((acc, s) => ({
+        nurses: acc.nurses + s.nurses,
+        midwives: acc.midwives + s.midwives,
+        mos: acc.mos + s.mos,
+        other: acc.other + s.other,
+        total: acc.total + s.total,
+        nearRet: acc.nearRet + s.nearRet,
+        pastRet: acc.pastRet + s.pastRet,
+        nonPerm: acc.nonPerm + s.nonPerm
+      }), { nurses: 0, midwives: 0, mos: 0, other: 0, total: 0, nearRet: 0, pastRet: 0, nonPerm: 0 });
+
+      document.getElementById("summaryTableFoot").innerHTML = `
+        <tr>
+          <td class="px-3 py-2.5">Total (${hosps.length} Hospitals)</td>
+          <td class="px-3 py-2.5 text-right tabular-nums">${tot.nurses}</td>
+          <td class="px-3 py-2.5 text-right tabular-nums">${tot.midwives}</td>
+          <td class="px-3 py-2.5 text-right tabular-nums">${tot.mos}</td>
+          <td class="px-3 py-2.5 text-right tabular-nums">${tot.other}</td>
+          <td class="px-3 py-2.5 text-right tabular-nums">${tot.total}</td>
+          <td class="px-3 py-2.5 text-right tabular-nums">${tot.nearRet}</td>
+          <td class="px-3 py-2.5 text-right tabular-nums">${tot.pastRet}</td>
+          <td class="px-3 py-2.5 text-right tabular-nums">${tot.nonPerm}</td>
+        </tr>
+      `;
+
+      // Chart 1: Stacked Bar per Hospital
+      if (chartHospitalsInstance) chartHospitalsInstance.destroy();
+      const ctx1 = document.getElementById("chartHospitals").getContext("2d");
+      chartHospitalsInstance = new Chart(ctx1, {
+        type: "bar",
+        data: {
+          labels: stats.map(s => s.h),
+          datasets: [
+            { label: "Nurses", data: stats.map(s => s.nurses), backgroundColor: "#7c1d35" },
+            { label: "Midwives", data: stats.map(s => s.midwives), backgroundColor: "#0284c7" },
+            { label: "Medical Officers", data: stats.map(s => s.mos), backgroundColor: "#d97706" },
+            { label: "Other Cadres", data: stats.map(s => s.other), backgroundColor: "#64748b" }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: {
+            x: { stacked: true, ticks: { font: { size: 10 }, maxRotation: 45, minRotation: 35 } },
+            y: { stacked: true, beginAtZero: true, title: { display: true, text: "Staff Count", font: { size: 11 } } }
+          }
+        }
+      });
+
+      // Chart 2: Risk Breakdown by Cadre
+      const cadresPresent = [...new Set(state.eligible.map(r => r.cadre))];
+      const nearByC = cadresPresent.map(c => state.eligible.filter(r => r.cadre === c && r.retirementStatus === "Near Retirement (58-59)").length);
+      const pastByC = cadresPresent.map(c => state.eligible.filter(r => r.cadre === c && r.retirementStatus === "At/Past Retirement (60+)").length);
+      const nonPermByC = cadresPresent.map(c => state.eligible.filter(r => r.cadre === c && r.contractStatus.startsWith("Non-Permanent")).length);
+
+      if (chartRisksInstance) chartRisksInstance.destroy();
+      const ctx2 = document.getElementById("chartRisks").getContext("2d");
+      chartRisksInstance = new Chart(ctx2, {
+        type: "bar",
+        data: {
+          labels: cadresPresent.length ? cadresPresent : ["No Data"],
+          datasets: [
+            { label: "Near Ret. (58–59)", data: nearByC, backgroundColor: "#f59e0b" },
+            { label: "At/Past Ret. (60+)", data: pastByC, backgroundColor: "#7c1d35" },
+            { label: "Non-Permanent", data: nonPermByC, backgroundColor: "#0284c7" }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: {
+            y: { beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: "Staff Count", font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    function renderRosterTable() {
+      const q = state.searchQuery.toLowerCase();
+      const filtered = state.eligible
+        .map((r, idx) => ({ ...r, _idx: idx }))
+        .filter(r => !q || r.name.toLowerCase().includes(q) || r.cadre.toLowerCase().includes(q) || r.assignedHospital.toLowerCase().includes(q) || r.sourceHospital.toLowerCase().includes(q));
+
+      const optsHtml = (selected) => state.hospitals.map(h =>
+        `<option value="${escapeHtml(h)}" ${h === selected ? "selected" : ""}>${escapeHtml(h)}</option>`
+      ).join("");
+
+      const tbody = document.getElementById("rosterTableBody");
+      tbody.innerHTML = filtered.slice(0, 300).map(r => {
+        const retBadge = r.retirementStatus.includes("60+")
+          ? "bg-red-100 text-red-800"
+          : r.retirementStatus.includes("58-59")
+            ? "bg-amber-100 text-amber-800"
+            : "bg-emerald-50 text-emerald-700";
+        const conBadge = r.contractStatus.startsWith("Non-Permanent")
+          ? "bg-amber-100 text-amber-800"
+          : "bg-slate-100 text-slate-700";
+        return `
+          <tr class="hover:bg-skybrand-50/40">
+            <td class="px-3 py-2 font-mono text-[11px] text-slate-600">${escapeHtml(r.id)}</td>
+            <td class="px-3 py-2 text-slate-700">${escapeHtml(r.sourceHospital)}</td>
+            <td class="px-3 py-2 font-medium text-slate-900">${escapeHtml(r.name)}</td>
+            <td class="px-3 py-2 text-slate-700">${escapeHtml(r.cadre)}</td>
+            <td class="px-3 py-2 text-slate-600">${escapeHtml(r.jobTitle)}</td>
+            <td class="px-3 py-2 text-right tabular-nums">${r.yearsAtStation ?? "—"}</td>
+            <td class="px-3 py-2 text-right tabular-nums">${r.age ?? "—"}</td>
+            <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${retBadge}">${escapeHtml(r.retirementStatus)}</span></td>
+            <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${conBadge}">${escapeHtml(r.contractStatus)}</span></td>
+            <td class="px-3 py-1.5 bg-skybrand-50/70">
+              <select data-roster-idx="${r._idx}" class="hosp-select w-full rounded border border-skybrand-300 bg-white px-2 py-1 text-xs font-semibold text-burgundy-700">
+                ${optsHtml(r.assignedHospital)}
+              </select>
+            </td>
+          </tr>
+        `;
+      }).join("") + (filtered.length > 300 ? `<tr><td colspan="10" class="px-3 py-2 text-center text-slate-500 bg-slate-50">Showing first 300 of ${filtered.length} matching staff. Use search to filter or export Excel for the full roster.</td></tr>` : "");
+    }
+
+    function renderAuditTable() {
+      const tbody = document.getElementById("auditTableBody");
+      tbody.innerHTML = state.excluded.slice(0, 300).map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-3 py-2 font-mono text-[11px] text-slate-600">${escapeHtml(r.id)}</td>
+          <td class="px-3 py-2 text-slate-700">${escapeHtml(r.sourceHospital)}</td>
+          <td class="px-3 py-2 font-medium text-slate-900">${escapeHtml(r.name)}</td>
+          <td class="px-3 py-2 text-slate-700">${escapeHtml(r.cadre)}</td>
+          <td class="px-3 py-2 text-slate-600">${escapeHtml(r.jobTitle)}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${r.yearsAtStation ?? "Missing"}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${r.age ?? "—"}</td>
+          <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">${escapeHtml(r.exclusionReason)}</span></td>
+        </tr>
+      `).join("") || `<tr><td colspan="8" class="px-3 py-6 text-center text-slate-400">No excluded records under current filters.</td></tr>`;
+    }
+
+    // ── Exports ──
+    function exportExcelWorkbook() {
+      if (typeof XLSX === "undefined") {
+        showToast("Excel export library is still loading. Try again in a second.", "error");
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: Allocation Summary
+      const sumRows = [["Destination Hospital", "Nurses", "Midwives", "Medical Officers", "Other Cadres", "Total Allocated", "Near Ret. (58-59)", "At/Past Ret. (60+)", "Non-Permanent"]];
+      for (const h of state.hospitals) {
+        const rows = state.eligible.filter(r => r.assignedHospital === h);
+        const n = rows.filter(r => r.cadre === "Nurse").length;
+        const m = rows.filter(r => r.cadre === "Midwife").length;
+        const mo = rows.filter(r => r.cadre === "Medical Officer").length;
+        const o = rows.length - n - m - mo;
+        const nr = rows.filter(r => r.retirementStatus === "Near Retirement (58-59)").length;
+        const pr = rows.filter(r => r.retirementStatus === "At/Past Retirement (60+)").length;
+        const np = rows.filter(r => r.contractStatus.startsWith("Non-Permanent")).length;
+        sumRows.push([h, n, m, mo, o, rows.length, nr, pr, np]);
+      }
+      const wsSum = XLSX.utils.aoa_to_sheet(sumRows);
+      XLSX.utils.book_append_sheet(wb, wsSum, "Allocation Summary");
+
+      // Sheet 2: Redistribution Roster
+      const rosRows = [["Staff ID", "Source Hospital", "Staff Name", "Cadre", "Job Title", "Years at Station", "Age", "Retirement Status", "Contract Status", "Assigned Hospital", "Previous Station"]];
+      for (const r of state.eligible) {
+        rosRows.push([r.id, r.sourceHospital, r.name, r.cadre, r.jobTitle, r.yearsAtStation, r.age, r.retirementStatus, r.contractStatus, r.assignedHospital, r.previousStation]);
+      }
+      const wsRos = XLSX.utils.aoa_to_sheet(rosRows);
+      XLSX.utils.book_append_sheet(wb, wsRos, "Redistribution Roster");
+
+      // Sheet 3: Audit & Exclusions
+      const audRows = [["Staff ID", "Source Hospital", "Staff Name", "Cadre", "Job Title", "Years at Station", "Age", "Exclusion Reason"]];
+      for (const r of state.excluded) {
+        audRows.push([r.id, r.sourceHospital, r.name, r.cadre, r.jobTitle, r.yearsAtStation, r.age, r.exclusionReason]);
+      }
+      const wsAud = XLSX.utils.aoa_to_sheet(audRows);
+      XLSX.utils.book_append_sheet(wb, wsAud, "Audit & Exclusions");
+
+      XLSX.writeFile(wb, "Staff_Redistribution_Output.xlsx");
+      showToast("Downloaded Staff_Redistribution_Output.xlsx (3 sheets).", "success");
+    }
+
+    function exportHtmlBrief() {
+      const summaryHtml = document.getElementById("summaryTableBody").innerHTML;
+      const footHtml = document.getElementById("summaryTableFoot").innerHTML;
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Workforce Redistribution Brief</title>
+        <style>body{font-family:Calibri,sans-serif;max-width:840px;margin:28px auto;color:#1f2937;line-height:1.5}
+        h1{color:#7c1d35;border-bottom:3px solid #0284c7;padding-bottom:8px}
+        table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}
+        th{background:#7c1d35;color:#fff;padding:8px;text-align:left}td{border-bottom:1px solid #cbd5e1;padding:7px}
+        .kpi{display:flex;gap:14px;margin:16px 0}.card{flex:1;background:#f0f9ff;border-left:4px solid #7c1d35;padding:10px 14px}</style></head>
+        <body><h1>Workforce Redistribution Executive Brief</h1>
+        <div class="kpi">
+          <div class="card"><strong>Eligible Redistributed:</strong> ${state.eligible.length}</div>
+          <div class="card"><strong>Excluded / Audit:</strong> ${state.excluded.length}</div>
+          <div class="card"><strong>Retirement Risk (58+):</strong> ${document.getElementById("kpiRetirement").textContent}</div>
+          <div class="card"><strong>Non-Permanent:</strong> ${document.getElementById("kpiNonPerm").textContent}</div>
+        </div>
+        <table><thead><tr><th>Hospital</th><th>Nurses</th><th>Midwives</th><th>MOs</th><th>Other</th><th>Total</th><th>Near Ret.</th><th>At/Past</th><th>Non-Perm</th></tr></thead>
+        <tbody>${summaryHtml}</tbody><tfoot>${footHtml}</tfoot></table></body></html>`;
+      const blob = new Blob([html], { type: "text/html" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Workforce_Redistribution_Brief.html";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Downloaded Workforce_Redistribution_Brief.html (ready to print as PDF).", "success");
+    }
+
+    // ── Event Wiring ──
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ["summary", "roster", "audit"].forEach(t => {
+        const cap = t.charAt(0).toUpperCase() + t.slice(1);
+        document.getElementById(`panel${cap}`).classList.toggle("hidden", t !== tab);
+        document.getElementById(`tab${cap}`).classList.toggle("active", t === tab);
+      });
+      document.getElementById("rosterSearchWrap").classList.toggle("hidden", tab !== "roster");
+    }
+
+    async function handleFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      if (state.isDemo) {
+        state.rawStaff = [];
+        state.loadedFiles = [];
+        state.isDemo = false;
+      }
+      for (const f of files) {
+        try {
+          const res = await parseWorkbookFile(f);
+          state.rawStaff.push(...res.records);
+          state.loadedFiles.push({ fileName: res.fileName, count: res.count });
+        } catch (err) {
+          showToast(`Could not parse ${f.name}: ${err.message}`, "error");
+        }
+      }
+      renderLoadedFiles();
+      runRedistribution();
+      showToast(`Loaded ${files.length} file(s) (${state.rawStaff.length} total staff).`, "success");
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      // Load saved key if any
+      try {
+        const saved = sessionStorage.getItem("gemini_hr_api_key");
+        if (saved) {
+          state.apiKey = saved;
+          document.getElementById("geminiApiKey").value = saved;
+          document.getElementById("llmStatusDot").className = "w-2 h-2 rounded-full bg-emerald-500";
+        }
+      } catch (e) {}
+
+      // File upload & drag/drop
+      const dropZone = document.getElementById("dropZone");
+      const fileInput = document.getElementById("fileInput");
+      dropZone.addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", (e) => { handleFiles(e.target.files); fileInput.value = ""; });
+      dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("drop-active"); });
+      dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drop-active"));
+      dropZone.addEventListener("drop", (e) => { e.preventDefault(); dropZone.classList.remove("drop-active"); handleFiles(e.dataTransfer.files); });
+
+      document.getElementById("btnLoadDemo").addEventListener("click", () => {
+        state.rawStaff = generateDemoData();
+        state.loadedFiles = [];
+        state.isDemo = true;
+        renderLoadedFiles();
+        runRedistribution();
+        showToast("Loaded anonymized demo dataset.", "info");
+      });
+
+      document.getElementById("btnClearData").addEventListener("click", () => {
+        state.rawStaff = [];
+        state.loadedFiles = [];
+        state.isDemo = false;
+        renderLoadedFiles();
+        runRedistribution();
+        showToast("Cleared all staff data. Upload Excel sheets to begin.", "info");
+      });
+
+      // LLM controls
+      document.getElementById("btnToggleLlmConfig").addEventListener("click", () => {
+        document.getElementById("llmConfigPanel").classList.toggle("hidden");
+      });
+      document.getElementById("btnSaveApiKey").addEventListener("click", () => {
+        state.apiKey = document.getElementById("geminiApiKey").value.trim();
+        try { sessionStorage.setItem("gemini_hr_api_key", state.apiKey); } catch (e) {}
+        document.getElementById("llmStatusDot").className = state.apiKey ? "w-2 h-2 rounded-full bg-emerald-500" : "w-2 h-2 rounded-full bg-slate-300";
+        document.getElementById("llmConfigPanel").classList.add("hidden");
+        showToast(state.apiKey ? "Gemini API key saved for this session." : "API key cleared.", "success");
+      });
+      document.getElementById("btnParseLocal").addEventListener("click", () => applyNaturalLanguageLocal(document.getElementById("nlPrompt").value));
+      document.getElementById("btnRunLlm").addEventListener("click", runWithGeminiLlm);
+      document.getElementById("btnCloseInsight").addEventListener("click", () => document.getElementById("llmInsightCard").classList.add("hidden"));
+
+      document.querySelectorAll(".sample-prompt-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.getElementById("nlPrompt").value = btn.dataset.samplePrompt;
+          applyNaturalLanguageLocal(btn.dataset.samplePrompt);
+        });
+      });
+
+      // Presets
+      document.querySelectorAll(".cadre-cb").forEach(cb => cb.addEventListener("change", runRedistribution));
+      document.getElementById("minTenure").addEventListener("change", runRedistribution);
+      document.getElementById("retirementPolicy").addEventListener("change", runRedistribution);
+      document.getElementById("contractPolicy").addEventListener("change", runRedistribution);
+      document.getElementById("avoidPrevStation").addEventListener("change", runRedistribution);
+      document.getElementById("btnRunAllocation").addEventListener("click", () => { runRedistribution(); showToast("Allocation recalculated.", "success"); });
+
+      // Hospital chips delegation
+      document.getElementById("hospitalChips").addEventListener("click", (e) => {
+        const idx = e.target.getAttribute("data-remove-hosp");
+        if (idx !== null) {
+          state.hospitals.splice(parseInt(idx, 10), 1);
+          renderHospitalChips();
+          runRedistribution();
+        }
+      });
+      document.getElementById("btnAddHospital").addEventListener("click", () => {
+        const inp = document.getElementById("newHospitalInput");
+        const val = inp.value.trim();
+        if (val && !state.hospitals.includes(val)) {
+          state.hospitals.push(val);
+          inp.value = "";
+          renderHospitalChips();
+          runRedistribution();
+        }
+      });
+      document.getElementById("btnResetHospitals").addEventListener("click", () => {
+        state.hospitals = [...DEFAULT_HOSPITALS];
+        renderHospitalChips();
+        runRedistribution();
+      });
+
+      // Tabs & Search
+      document.getElementById("tabSummary").addEventListener("click", () => switchTab("summary"));
+      document.getElementById("tabRoster").addEventListener("click", () => switchTab("roster"));
+      document.getElementById("tabAudit").addEventListener("click", () => switchTab("audit"));
+      document.getElementById("rosterSearch").addEventListener("input", (e) => {
+        state.searchQuery = e.target.value;
+        renderRosterTable();
+      });
+
+      // Live Roster Hospital Reassignment Delegation
+      document.getElementById("rosterTableBody").addEventListener("change", (e) => {
+        if (e.target.classList.contains("hosp-select")) {
+          const idx = parseInt(e.target.dataset.rosterIdx, 10);
+          if (!isNaN(idx) && state.eligible[idx]) {
+            state.eligible[idx].assignedHospital = e.target.value;
+            renderSummaryTableAndCharts();
+            showToast(`Reassigned ${state.eligible[idx].name} to ${e.target.value}.`, "info");
+          }
+        }
+      });
+
+      // Exports
+      document.getElementById("btnExportXlsx").addEventListener("click", exportExcelWorkbook);
+      document.getElementById("btnExportBrief").addEventListener("click", exportHtmlBrief);
+
+      // Initialize with anonymized demo dataset
+      state.rawStaff = generateDemoData();
+      renderHospitalChips();
+      renderLoadedFiles();
+      runRedistribution();
+    });
+  </script>
+</body>
+</html>
